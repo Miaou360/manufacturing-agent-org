@@ -105,7 +105,12 @@ Every automated side effect is gated by explicit, unit-tested safety checks. Whe
 | `owner_approved_recipients` (double-lock) | Action | Sending external supplier mail before explicit written owner approval (`mode == "live"` AND `live_approved == True`). | Diverted to owner only |
 | `receipt_completeness_guard` (`G6`) | Action | Sending false-shortage supplier notices after a partial WMS receipt download (`<50%` weekday baseline). | `HELD` + Owner alert |
 | `sent_plan_plan_of_record` (`SENT_BUT_UNREADABLE`) | Action | Judging suppliers against a recomputed portal baseline when the last actually emailed plan attachment is missing/corrupted. | External blocked; owner-only alert |
+| **Portal Demand & Order Anomaly Guard** | Action | Dispatching supplier truck plans when upstream portal demand or order quantities jump unexpectedly vs. prior baseline (detection-only; no silent auto-trimming). | Per-supplier `HOLD` + owner alert + manual release |
+| **Mail Really-Sent Verification (`SEND_UNCONFIRMED`)** | Runtime | Treating a local mail client call as delivered when the message stays stuck in Outbox; never auto-retries on unconfirmed send (prevents duplicates) and still records plan-of-record. | Out-of-band file/toast alert + morning/health check |
+| **Day-1 Month-Start Lookback** | Runtime | Dropping prior-month open ERP interface errors on the 1st of a new month by explicitly querying from the 1st of the previous month through today. | Full cross-month continuity |
+| **Multi-Line Batch ERP Transfer Posting** | Runtime | Opening one ERP screen per transfer line; groups safe transfers by plant/storage-location pair under the single-writer lock with automatic single-line fallback. | Bounded batching + single-line fallback |
 | **Dedicated ERP Role Locks & Idle Guard** | HQ Runtime | Touching active human ERP windows; serializes ERP writes under a single-writer mutex and opens dedicated read/write sessions. | Waits or aborts cleanly |
+| **Production Test Isolation Guard** | HQ / CI | Test runs touching live operational ledgers or external portals (`CODES_TEST_MODE=1` + offline browser route block). | Refuses to run on live checkout |
 | **Holiday Quiet Mode + Dated Exceptions** | HQ Runtime | Sending routine operational/supplier mail on plant closure days while still keeping daily ledgers alive. | `HELD_QUIET_DAY` locally; alerts still fire |
 | **Read-Only Cross-Ledger (`?mode=ro`)** | Ledger | One agent's bug corrupting another agent's SQLite database. | OS-enforced read-only URI |
 | **Pre-Commit Privacy & Secret Scanner** | CI / Git | Committing `.env` credentials, real emails, user home paths, or SQLite DBs. | CI & commit blocked |
@@ -116,7 +121,7 @@ Details: [`docs/SAFETY.md`](docs/SAFETY.md) · Design rationale: [`docs/DECISION
 
 ## A Day in the Life (`02:15 → 18:00`)
 
-One typical Tuesday across HQ, Inventory (`00–06`), and Logistics (`00, 02, 03`):
+One typical Tuesday across HQ, Inventory (`00–06`), and Logistics (`00, 02, 03`; plus `04` **`🚧 Building`** — not scheduled yet):
 
 | Time | Agent | What Happens | Output / Guard Triggered |
 | :---: | :--- | :--- | :--- |
@@ -137,6 +142,7 @@ One typical Tuesday across HQ, Inventory (`00–06`), and Logistics (`00, 02, 03
 | **09:30** | **Warehouse Team** (People) | Returns physical bin counts; facts-only ingest separates timing movements from true discrepancies and closes the same-day feedback loop. | Ground-truth `CountResult` rows |
 | **13:40** | **Logistics 00** · Truck Dispatch | Downloads refreshed portal demand for tomorrow and dispatches updated supplier truck plans (PM). | Per-supplier truck plans (PM) |
 | **Every `:00`** | **Inventory 01** · Continuous Daemon | 24/7 hourly loop clearing safe interface errors and posting accuracy-preserving or stock-neutral roundtrip transfers under the ERP write lock. | Continuous `action_log` & transfer ledger |
+| **🚧 Building** | **Logistics 04** · Supplier OTIF (`not scheduled`) | Weekly owner-only supplier delivery scorecard (order vs. WMS receipt → 70/30 score → 2-tab `Scorecard` + `Detail` workbook; separate from ERP↔WMS GR matching). | [`templates/supplier_otif/`](templates/supplier_otif/) (synthetic sample only) |
 
 ---
 
@@ -183,6 +189,7 @@ adapters/                  interfaces + offline fakes for ERP, WMS, supplier por
 agents/                    schedule.yaml · run_agent.py
 simulation/                full-day synthetic plant + run_day
 demo/                      python -m demo offline runner + sample_dataset.json + GitHub Pages floor UI
+templates/supplier_otif/   🚧 Building — Logistics 04 weekly Supplier OTIF scorecard template & synthetic sample
 tools/                     privacy_guard.py (standalone CI banned-trace & GitGuard scanner)
 tests/                     ontology registry, guards, logic invariants, privacy, demo, full-day smoke
 docs/                      ARCHITECTURE · ONTOLOGY · SAFETY · DECISIONS · RUNBOOK_TEMPLATE

@@ -1,11 +1,11 @@
 /* Organization data for the live map. Generalized from the job registry (schedule.yaml) of the running system:
    schedules and structure are real, system-specific codes and names are replaced by generic ones. */
 window.ORG = {
-  asOf: "2026-11-23",
+  asOf: "2026-12-01",
   stats: [
     { label: "Departments", value: "2", sub: "+ HQ governance" },
-    { label: "Live jobs", value: "10", sub: "0 planned" },
-    { label: "Scheduled tasks", value: "25", sub: "Windows Task Scheduler" },
+    { label: "Live jobs", value: "10", sub: "+ 1 building (LOG-04)" },
+    { label: "Scheduled tasks", value: "27", sub: "Windows Task Scheduler" },
     { label: "Python", value: "122k", sub: "lines, tests excluded" },
     { label: "Test modules", value: "142", sub: "synthetic fixtures" },
   ],
@@ -75,6 +75,13 @@ window.ORG = {
              "Separates clean matches from silent warehouse-only scans, cleared-without-posting errors, and ERP reversals while warehouse stock stays open"],
       inputs: ["WMS receipt ledger", "ERP inbound postings"], outputs: ["5-sheet GR reconciliation workbook", "07:45 owner cover mail"],
       guards: ["Read-only cross-ledger check", "Owner-only alert delivery"] },
+    { id: "otif", dept: "log", code: "LOG-04", name: "Supplier OTIF (🚧 Building)",
+      one: "🚧 Building — not scheduled yet. Weekly owner-only supplier delivery scorecard (order vs. WMS receipt, 70/30 score, template + synthetic sample only).",
+      does: ["Compares last-sent truck plans (incl. ADD, excl. VOID) against warehouse goods receipts — separate from ERP↔WMS GR matching",
+             "Scores daily quantity accuracy (70 pts) + truck-slot adherence within ±2h (30 pts), penalizing shortages 2× vs. over-deliveries 1×",
+             "Outputs a 2-tab English workbook (Scorecard + Detail) for the operations owner only"],
+      inputs: ["Last-sent truck plans (LOG-00)", "WMS receipt ledger (LOG-02, read-only)"], outputs: ["Weekly 2-tab scorecard workbook (template only)"],
+      guards: ["Read-only cross-ledger check", "Owner-only delivery", "Not scheduled yet (🚧 Building)"] },
   ],
   depts: {
     hq: { name: "HQ", long: "HQ Governance", color: "#3987e5" },

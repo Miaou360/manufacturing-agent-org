@@ -100,7 +100,7 @@ Short records of the choices that shape this system. Each entry gives the decisi
 
 ## 13. Supplier dispatch modes and guarded shipment-status mail
 
-**Decision.** Supplier dispatch supports fixed-slot leveling, dynamic dispatch (holding the daily portal total fixed, shifting same-day times freely, and adding minimum extra boxes only on projected stockout), and daily-pallet-pickup summaries (for partners such as Plant 2 / Supplier B). Morning shipment-status mail uses a staged review gate and a receipt-completeness guard (`G6`) before emailing external suppliers.
+**Decision.** Supplier dispatch supports fixed-slot leveling, dynamic dispatch (holding the daily portal total fixed, shifting same-day times freely, and adding minimum extra boxes only on projected stockout), and daily-pallet-pickup summaries (for partners such as Supplier B). Morning shipment-status mail uses a staged review gate and a receipt-completeness guard (`G6`) before emailing external suppliers.
 
 **Why.** Different supplier contracts need different dispatch rules, and a single incomplete warehouse export would otherwise send false shortage notices to every partner.
 
@@ -124,3 +124,19 @@ Short records of the choices that shape this system. Each entry gives the decisi
 **Why.** Suppliers ship to the exact plan they received. Comparing against a recomputed portal baseline creates false over-delivery or short-delivery flags whenever dispatch added stockout-prevention boxes or refreshed the plan.
 
 **Cost.** The receipt checker depends on clean, exact-path send logs and attachment archives (no wildcard directory guessing), with explicit fail-safe routing if an archive is damaged.
+
+## 16. Detection-only portal anomaly hold and no auto-retry on unconfirmed mail
+
+**Decision.** When upstream supplier-portal demand or order totals spike unexpectedly against baseline, dispatch places only the affected supplier on `HOLD` and alerts the owner rather than silently trimming quantities. Separately, every job email verifies that the message actually left the local mail client's Outbox; an unconfirmed send (`SEND_UNCONFIRMED`) never auto-retries, still records the plan of record, and raises an out-of-band alert.
+
+**Why.** Both auto-trimming an upstream spike and auto-retrying an ambiguous email send can cause irreversible harm (under-ordering a legitimate demand surge, or sending duplicate supplier dispatches). Failing closed with an owner alert keeps a human in the loop.
+
+**Cost.** An anomaly hold or unconfirmed send requires a quick owner check and explicit release when the upstream data or mail transport recovers.
+
+## 17. Supplier OTIF scorecard separated from ERP↔WMS receipt matching (`🚧 Building`)
+
+**Decision.** Weekly supplier delivery scoring (`Logistics 04 — Supplier OTIF`, currently `🚧 Building — not scheduled`) compares the last truck plan actually sent against warehouse goods receipts (70% daily quantity accuracy + 30% truck-slot adherence within `±2h`, penalizing shortages `2×` vs. over-deliveries `1×`, excluding carrier no-shows and plant-initiated changes). It is kept strictly separate from ERP↔WMS goods-receipt matching (`Logistics 03` and `Inventory 01`), reading them as context only.
+
+**Why.** An ERP posting failure or interface delay is an internal system issue, not a supplier delivery failure. Mixing the two would distort supplier scorecards.
+
+**Cost.** Two distinct logistics views must be maintained (physical supplier performance vs. ERP↔WMS ledger parity), bridged by read-only cross-ledger queries.

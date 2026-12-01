@@ -108,9 +108,9 @@ canvas{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelate
         <button type="button" data-speed="3" aria-pressed="false">3×</button>
       </div>
       <div class="jumps" aria-label="Jump to">
-        <button type="button" data-t="04:55">05:00 Receipt check</button>
         <button type="button" data-t="06:35">06:35 Morning rush</button>
-        <button type="button" data-t="07:25">07:30 Counting</button>
+        <button type="button" data-t="07:25">07:30 Counting · receipt check</button>
+        <button type="button" data-t="08:25">08:30 Second pass</button>
         <button type="button" data-t="13:35">13:40 Truck update</button>
         <button type="button" data-t="01:00">Night</button>
       </div>
@@ -228,8 +228,8 @@ const PEOPLE_LOOK = {
 const AGENTS = [
   { id:"hq",   team:"hq",  job:"HQ",     name:"HQ Task Manager",       desk:[238, 42],  aisle:AISLE_A,
     when:"03:10 ledger backup · 07:35 morning summary",
-    one:"Keeps the jobs from colliding, backs up every ledger at night, and checks each morning that every scheduled job ran.",
-    reads:"Job registry and every job's run log", makes:"Morning operations summary · nightly ledger backups · owner-only system alerts", guards:"single ERP session · morning freeze 06:20–07:35 · secret scanner" },
+    one:"Keeps the jobs from colliding, backs up every ledger at night, checks each morning that every scheduled job ran, and confirms every job email really left the mail client — if not, it alerts the owner and never resends automatically.",
+    reads:"Job registry and every job's run log", makes:"Morning operations summary · nightly ledger backups · owner-only system alerts", guards:"single ERP session · morning freeze 06:20–07:35 · secret scanner · really-sent check" },
   { id:"acc",  team:"inv", job:"JOB 00", name:"Stock Accuracy",        desk:[132, 102], aisle:AISLE_A,
     when:"06:50 count list, Mon–Sat · 07:15 and every 2 h shadow scores · 09:15 model shadow · Sat 09:40 weekly report",
     one:"Picks the bins most worth counting today, and learns from what the warehouse team finds.",
@@ -239,8 +239,8 @@ const AGENTS = [
     one:"Every hour, around the clock: fixes failed receipt and issue postings that are safe to fix.",
     reads:"ERP interface error queues, ERP and WMS stock", makes:"Guarded stock transfers · deletion candidates · daily error report", guards:"persistent difference · nothing in flight · accuracy not down · receipt-linked errors go to a person" },
   { id:"bkl",  team:"inv", job:"JOB 02", name:"Backlog Clear",         desk:[220, 102], aisle:AISLE_A,
-    when:"06:20 snapshot · 08:15 clear · 08:30 second pass and report",
-    one:"Unblocks yesterday's production bookings by moving stock to where the ERP expects it.",
+    when:"06:20 snapshot · 08:15 clear · 08:30 batched second pass and report",
+    one:"Unblocks yesterday's production bookings by moving stock to where the ERP expects it. The 08:30 pass posts in batches of up to 10 lines per document; a failed line falls back to a single posting.",
     reads:"Production backlog, ERP and WMS stock", makes:"Guarded stock transfers · backlog report", guards:"accuracy not down · dry run by default · off switch" },
   { id:"ana",  team:"inv", job:"JOB 03", name:"Backlog Analysis",      desk:[264, 102], aisle:AISLE_A,
     when:"Fridays at 08:30",
@@ -260,23 +260,27 @@ const AGENTS = [
     reads:"ERP movement reports, WMS pulling plan, bills of material", makes:"Raw operations ledger", guards:"retry with session recovery · retention rules" },
   { id:"srm",  team:"log", job:"JOB 00", name:"Truck Dispatch",        desk:[316, 102], aisle:AISLE_A,
     when:"06:40 and 13:40, Mon–Sat",
-    one:"Reads the supplier portal, levels each supplier's orders across its fixed truck slots, and emails every supplier its truck schedule.",
-    reads:"Supplier portal orders, morning stock, truck timetable and trailer caps", makes:"Truck schedule email to each supplier (06:40 for today; 13:40 updated through the next working day) · internal monitoring workbook", guards:"no shortage · minimal change · trailer cap · output verified" },
+    one:"Reads the supplier portal, levels each supplier's orders across its truck slots (fixed slots, or dynamic dispatch by arrival time for one supplier), and emails every supplier its truck schedule. If the portal's demand suddenly jumps, that supplier's schedule is held and the owner decides.",
+    reads:"Supplier portal orders, morning stock, truck timetable and trailer caps", makes:"Truck schedule email to each supplier (06:40 for today; 13:40 updated through the next working day) · internal monitoring workbook", guards:"portal anomaly hold · no shortage · minimal change · trailer cap · output verified · really-sent check" },
   { id:"dlv",  team:"log", job:"JOB 02", name:"Receipt Check",         desk:[360, 102], aisle:AISLE_A,
-    when:"Once a day at 05:00",
-    one:"Once a day at 05:00: checks yesterday's warehouse receipts against yesterday's truck schedule, and flags what arrived short or over.",
-    reads:"Frozen truck schedules, warehouse receipt scans", makes:"Delivery status by supplier and truck", guards:"owner-only until approved · read-only on sibling ledgers" },
+    when:"Once a day at 07:30",
+    one:"Once a day at 07:30: checks yesterday's warehouse receipts against the truck schedule that was actually sent, and emails each supplier its delivery status — short, over or on plan.",
+    reads:"Sent truck schedules, warehouse receipt scans", makes:"Delivery status email to each supplier · internal summary", guards:"plan = what was really sent · new suppliers owner-only until approved · read-only on sibling ledgers" },
   { id:"grr",  team:"log", job:"JOB 03", name:"GR Reconciliation",     desk:[316, 160], aisle:AISLE_B,
     when:"07:45, Mon–Sat",
     one:"Matches every warehouse receipt scan to an ERP receipt posting, and reports only what needs a check: receipts the ERP never booked, manual postings, and postings with no scan.",
     reads:"Warehouse receipts, ERP receipt postings, truck records (read-only)", makes:"Receipt reconciliation", guards:"read-only · owner-only until approved" },
+  { id:"otif", team:"log", job:"JOB 04", name:"Supplier Scorecard",   desk:[360, 160], aisle:AISLE_B, building:true,
+    when:"🚧 Building — not scheduled. Planned: weekly, Monday 08:00, owner only",
+    one:"Scores each supplier on how well it delivered what was ordered: the truck schedule actually sent against what the warehouse received. Daily quantity accuracy 70 points + truck-slot adherence 30 points; a shortage counts double an over-delivery. Truck arrival itself is not scored.",
+    reads:"Sent truck schedules, warehouse receipt scans (read-only)", makes:"Weekly scorecard: ranked supplier table + daily detail per part (ordered / delivered / score)", guards:"read-only · owner only · template with synthetic sample data" },
 ];
 const byId = Object.fromEntries(AGENTS.map(a => [a.id, a]));
 AGENTS.forEach(a => { a.seat = [a.desk[0] + 14, a.desk[1] + 2]; a.exit = [a.desk[0] + 14, a.aisle]; });
 const CHANGE = [[206, 242], [250, 242]];
 const SIGNS = [
   { team:"inv", x:278, y:170, title:"Inventory", sub:"7 jobs" },
-  { team:"log", x:374, y:170, title:"Logistics", sub:"3 jobs" },
+  { team:"log", x:353, y:206, title:"Logistics", sub:"3 jobs · 1 building" },
   { team:"hq",  x:298, y:44,  title:"HQ",        sub:"governance" },
   { team:"chg", x:168, y:246, title:"Change desk", sub:"build · review" },
 ];
@@ -289,10 +293,10 @@ const EVENTS = [
   { a:"col", t:"02:15", src:["erp"], work:8, text:"Collects yesterday's material movements from the ERP" },
   { a:"hq",  t:"03:10", src:[], work:14, text:"Backs up every ledger online", guard:"ok" },
   { a:"rbin",t:"04:15", src:["wms"], work:6, to:["lead"], doc:"Release-lag report", text:"Boxes released to production but still in a rack bin" },
-  { a:"dlv", t:"05:00", src:["wms"], work:10, to:["owner"], doc:"Delivery status", text:"Checks yesterday's receipts against yesterday's truck schedule", guard:"ok" },
+  { a:"dlv", t:"07:30", src:["wms"], work:10, mail:true, text:"Emails each supplier yesterday's delivery status against the schedule it was sent", guard:"ok" },
   { a:"col", t:"05:45", src:["wms"], work:6, text:"Collects the warehouse pulling plan" },
   { a:"bkl", t:"06:20", src:["erp"], work:6, text:"Snapshots the production backlog" },
-  { a:"srm", t:"06:40", src:["portal"], work:10, mail:true, text:"Emails each supplier today's truck schedule", guard:"ok" },
+  { a:"srm", t:"06:40", src:["portal"], work:10, mail:true, text:"Portal anomaly check, then emails each supplier today's truck schedule", guard:"ok" },
   { a:"rec", t:"06:45", src:["erp","wms"], work:8, to:["lead"], doc:"Reconciliation", text:"ERP vs WMS reconciliation" },
   { a:"acc", t:"06:50", src:["wms"], work:10, to:["warehouse"], doc:"Count list", text:"Today's count list for the warehouse team", guard:"ok" },
   { a:"gi",  t:"07:18", src:["erp"], work:5, to:["lead"], doc:"Deletion candidates", text:"Deletion candidates for approval" },
@@ -301,7 +305,7 @@ const EVENTS = [
   { a:"gi",  t:"07:30", src:[], work:4, to:["lead"], doc:"Error report", text:"Daily GR/GI error report" },
   { a:"gi",  t:"08:08", src:["erp"], work:4, text:"Post-check: confirms the approved deletions went through", guard:"ok" },
   { a:"bkl", t:"08:15", src:["erp"], work:10, text:"Clears the backlog with guarded stock transfers", guard:"ok" },
-  { a:"bkl", t:"08:30", src:["erp"], work:6, to:["prod"], doc:"Backlog report", text:"Second pass, then what still blocks yesterday's bookings" },
+  { a:"bkl", t:"08:30", src:["erp"], work:6, to:["prod"], doc:"Backlog report", text:"Batched second pass, then what still blocks yesterday's bookings" },
   { a:"acc", t:"09:15", src:[], work:6, text:"Model scores today's bins in shadow" },
   { a:"srm", t:"13:40", src:["portal"], work:10, mail:true, text:"Emails each supplier its updated schedule through the next working day", guard:"ok" },
   { a:"col", t:"14:00", src:["wms"], work:6, text:"Collects the afternoon pulling plan" },
@@ -533,8 +537,8 @@ const screenEl = document.getElementById("screen");
 const pct = (x, y, el) => { el.style.left = (x / CW * 100) + "%"; el.style.top = (y / CH * 100) + "%"; };
 function label(html, x, y, cls) { const el = document.createElement("div"); el.className = "lbl " + cls; el.innerHTML = html; pct(x, y, el); screenEl.appendChild(el); return el; }
 label("<b>ERP</b>", 56, 26, "room"); label("<b>Warehouse</b>", 56, 100, "room"); label("<b>Supplier dock</b>", 40, 187, "room"); label("<b>Portal</b>", 92, 214, "room minor");
-const SHORT = { rec: "Reconciliation" };
-for (const a of AGENTS) label(`<small>${a.job}</small><b>${SHORT[a.id] || a.name}</b>`, a.desk[0] + 14, a.desk[1] + 15, "desk");
+const SHORT = { rec: "Reconciliation", grr: "Receipt Recon", otif: "Scorecard" };
+for (const a of AGENTS) label(`<small>${a.job}${a.building ? " · 🚧 building" : ""}</small><b>${SHORT[a.id] || a.name}</b>`, a.desk[0] + 14, a.desk[1] + 15, "desk");
 for (const [id, p] of Object.entries(PEOPLE)) label(`<b>${p.name}</b>`, 462, p.y + 10, "desk");
 for (const s of SIGNS) { const el = document.createElement("div"); el.className = "sign"; el.innerHTML = `<b>${s.title}</b><small>${s.sub}</small>`; pct(s.x, s.y, el); screenEl.appendChild(el); }
 const TAGS = {};
@@ -664,7 +668,7 @@ function ticker() {
 }
 function showAgent(id) {
   const a = byId[id], when = a.when;
-  detailEl.innerHTML = `<h2>Agent</h2><h3>${a.name}</h3><div class="meta"><span style="color:${TEAM[a.team]}">●</span> ${TEAM_NAME[a.team]} · ${a.job}</div><p>${a.one}</p>
+  detailEl.innerHTML = `<h2>Agent</h2><h3>${a.name}</h3><div class="meta"><span style="color:${TEAM[a.team]}">●</span> ${TEAM_NAME[a.team]} · ${a.job}${a.building ? " · 🚧 Building — not scheduled yet" : ""}</div><p>${a.one}</p>
   <dl><dt>When</dt><dd>${when}</dd><dt>Reads</dt><dd>${a.reads}</dd><dt>Produces</dt><dd>${a.makes}</dd><dt>Guards</dt><dd>${a.guards}</dd></dl>`;
 }
 function showPerson(id) {
@@ -682,7 +686,7 @@ showAgent("srm");
 const teamsEl = document.getElementById("teams");
 for (const team of ["hq", "inv", "log"]) {
   const g = document.createElement("div"); g.className = "grp"; g.innerHTML = `<span class="gname">${TEAM_NAME[team]}</span>`;
-  for (const a of AGENTS.filter(a => a.team === team)) { const b = document.createElement("button"); b.className = "chip"; b.type = "button"; b.innerHTML = `<i style="background:${TEAM[team]}"></i>${a.team === "hq" ? a.name : a.job.replace("JOB ", "") + " · " + a.name}`; b.onclick = () => showAgent(a.id); g.appendChild(b); }
+  for (const a of AGENTS.filter(a => a.team === team)) { const b = document.createElement("button"); b.className = "chip"; b.type = "button"; b.innerHTML = `<i style="background:${TEAM[team]}"></i>${a.team === "hq" ? a.name : a.job.replace("JOB ", "") + " · " + a.name}${a.building ? " 🚧" : ""}`; b.onclick = () => showAgent(a.id); g.appendChild(b); }
   teamsEl.appendChild(g);
 }
 cv.addEventListener("click", ev => {
