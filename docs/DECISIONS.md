@@ -140,3 +140,11 @@ Short records of the choices that shape this system. Each entry gives the decisi
 **Why.** An ERP posting failure or interface delay is an internal system issue, not a supplier delivery failure. Mixing the two would distort supplier scorecards.
 
 **Cost.** Two distinct logistics views must be maintained (physical supplier performance vs. ERP↔WMS ledger parity), bridged by read-only cross-ledger queries.
+
+## 18. Desktop mail-client online gate before cloud API migration
+
+**Decision.** Stabilize automated mail delivery on the existing desktop mail client by enforcing an online-connection gate (attach to the user's running client first, wait up to `30 s` for an online server connection, run a read-only Inbox warm-up and short settle, reuse one session per run with pacing, and never close the user's client). Keep migrating to a cloud mail API on hold by owner decision unless duplicate, stalled, or missing dispatches recur.
+
+**Why.** Incident forensics showed that duplicate first-message delivery (two server `Message-ID`s, one Sent Items copy) was caused by a second headless client instance submitting while still reconnecting on a shared offline cache. Fixing the attach-and-online lifecycle resolves the root cause directly without introducing new cloud app registrations, token storage, or external send permissions.
+
+**Cost.** Scheduled jobs rely on keeping the desktop mail client open on the workstation and must respect local client-session isolation; if transport anomalies persist despite the online gate, cloud API migration remains the documented fallback.

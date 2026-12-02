@@ -28,7 +28,7 @@ This playbook defines the standard operating response for recurring human inputs
 - Read every new handoff turn -> verify quantitative claims against actual files, ledgers, or verbatim logs (never rely on summaries alone) -> brief the human owner concisely on what finished, what carries risk, and what needs a decision -> issue one consolidated next-step brief.
 
 ### 1.3 Mail Delivery Incident ("Not Received / Sent Twice / Warning Received")
-- Inspect Sent Items and job logs first. Follow [`docs/OPERATING_RULES.md §2`](OPERATING_RULES.md#2-mail-delivery-safety--deferred-sent-items-audit): **never touch Outbox items**, never auto-resend, and resend only on explicit human instruction (once per supplier).
+- Inspect Sent Items, Inbox, and job logs first. For duplicate-mail reports, compare server `Message-ID`s in Inbox vs. Sent Items before assuming an application retry loop. Follow [`docs/OPERATING_RULES.md §2`](OPERATING_RULES.md#2-mail-delivery-safety-online-gate--deferred-sent-items-audit): **never touch Outbox items**, never auto-resend, and resend only on explicit human instruction (once per supplier).
 
 ### 1.4 ERP / WMS Screenshot ("This Number Is Wrong")
 - Treat as a deterministic logic bug report: inspect the job's time window and filters, reproduce against the saved snapshot, explain the root cause in plain language, prepare a regression-tested fix in an isolated worktree, and propose a correction notice only if requested.

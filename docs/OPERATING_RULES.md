@@ -14,16 +14,22 @@ When a supplier portal export shows unexpected variance, **silently holding a mo
   - If the export is still empty or unreadable at the 30-minute cutoff, resend the prior day's authoritative sent plan labeled as a morning carryover update, record today's sent plan of record, and alert the owner.
 - **Afternoon run (PM) & Refresh**:
   - Retry every **5 minutes** for up to **30 minutes** on empty/unreadable downloads or cross-check mismatches.
+  - **Late supplementary-file fallback**: If the two core order exports download cleanly but the supplementary plan/requirement export is still not interfaced at the cutoff, **proceed and send** using that morning's plan/requirement file for item classification and pack/box sizes, cross-check day totals against the morning file's matching date column, and send an owner-only `[WARNING]` noting the missing afternoon plan export.
   - If a cross-check mismatch or demand-anomaly flag persists at the cutoff, **send the plan anyway** with a calm, plain-English one-line note under the greeting (`"Note: This plan may be updated later today if the schedule changes; please load as shown."` — never include internal metrics or error jargon) and send an owner-only `[WARNING]`.
-  - Fail closed (`FAILED` + owner `[ALERT]`, zero supplier mails) **only** if the afternoon export remains empty or unreadable after the cutoff (preserving the morning plan).
+  - Fail closed (`FAILED` + owner `[ALERT]`, zero supplier mails) **only** if the required core afternoon order exports remain empty or unreadable after the cutoff (preserving the morning plan).
 - **Per-run supplier idempotency**: At most **one email per canonical supplier per run**, even when multiple vendor codes map to the same physical supplier.
 
 ---
 
-## 2. Mail Delivery Safety & Deferred Sent-Items Audit
+## 2. Mail Delivery Safety, Online Gate & Deferred Sent-Items Audit
 
-Local desktop mail clients (such as Outlook COM) can lock or stall queued messages if automation inspects items inside the Outbox folder.
+Local desktop mail clients (such as Outlook COM) can lock queued messages if automation inspects items inside the Outbox folder, or **double-submit the first message** (producing two distinct server `Message-ID`s with only one Sent Items copy) if automation spawns a second headless client instance sharing the same offline cache while still reconnecting.
 
+- **Desktop client online gate**:
+  - **Attach first**: Attach to the user's already-running desktop mail client first; launch a new instance only if none is reachable.
+  - **Wait for online mode**: Never submit a message before the client reports an online server connection — wait up to **30 seconds**, perform a lightweight read-only Inbox warm-up (zero Outbox access), and allow a short pre-send settle window (e.g., `3 s`).
+  - **Single session with pacing**: Reuse **one client session per run** with short pacing between messages (e.g., `1 s`), and **never close or quit the user's running desktop client**.
+  - **Always-send fallback**: If the client still does not report online after `30 seconds`, send anyway (preserving the always-send rule) and emit an owner-only warning.
 - **Zero Outbox item access**: Automation must **never** iterate or open individual items inside `Outbox` (`Outbox.Items.Item(i)` is forbidden). Only read-only `Outbox.Items.Count` is allowed.
 - **No pre-send extended property reads** and **no inline post-send polling** that touches the Outbox.
 - **Deferred Sent-Items-only audit**:
