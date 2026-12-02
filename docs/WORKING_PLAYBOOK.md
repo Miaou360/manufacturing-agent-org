@@ -1,0 +1,49 @@
+# Working Playbook — Recurring Inputs to Standard Action
+
+This playbook defines the standard operating response for recurring human inputs in a Brain / Executor / Human governance loop. Both agents read this file alongside [`docs/OPERATING_RULES.md`](OPERATING_RULES.md) at the start of work and immediately after any context reset — checking written rules and prior handoffs **before** asking the human owner routine questions.
+
+---
+
+## 0. Session-Start & Post-Reset Checklist
+
+1. Read `docs/WORKING_PLAYBOOK.md`, `docs/OPERATING_RULES.md`, and `docs/SAFETY.md`.
+2. Read the latest open handoff threads, status board, and any active alert files.
+3. Before asking the owner *"what is this for?"* or *"where does this go?"*, check: **this playbook -> job documentation -> operating rules -> the last handoff of the same type**. Ask only what is genuinely missing or ambiguous (for example, an illegible handwritten count).
+
+---
+
+## 1. Recurring Human Inputs
+
+### 1.1 Daily Floor Cycle-Count Sheet (scanned PDF or photo)
+- **Purpose**: Ground-truth physical audit ingestion into the audit ledger and ML label store. Always ingest; never ask what it is for.
+- **Reviewer Agent**:
+  1. Pull book values (bin, part, book label count, book quantity) directly from the issued daily count workbook — **never OCR printed columns**. Read only handwritten counted quantities and floor remarks.
+  2. Populate the structured result workbook using consistent notation (`Match - field checked.` or `Field: label count A -> B (...)`).
+  3. Apply factual-integrity rules: unmarked or checked rows count as matches; any written correction is a difference; when box count matches but piece count differs, record the piece difference explicitly so downstream converters flag it; missing or extra parts are noted without inventing quantities; unprovided fields (cause code, minutes spent, counter ID) remain `NULL`.
+  4. Ask the human owner only about illegible entries and record confirmations with date attribution.
+- **Executor Agent**:
+  - Ingest via the standard collector in a quiet window (outside freeze windows), verify piece-level conversion and ML label sync, and report a one-line summary: hit rate vs. prior day, misses by selection lane, and shadow-model ranking comparison.
+
+### 1.2 Handoff Review Request
+- Read every new handoff turn -> verify quantitative claims against actual files, ledgers, or verbatim logs (never rely on summaries alone) -> brief the human owner concisely on what finished, what carries risk, and what needs a decision -> issue one consolidated next-step brief.
+
+### 1.3 Mail Delivery Incident ("Not Received / Sent Twice / Warning Received")
+- Inspect Sent Items and job logs first. Follow [`docs/OPERATING_RULES.md §2`](OPERATING_RULES.md#2-mail-delivery-safety--deferred-sent-items-audit): **never touch Outbox items**, never auto-resend, and resend only on explicit human instruction (once per supplier).
+
+### 1.4 ERP / WMS Screenshot ("This Number Is Wrong")
+- Treat as a deterministic logic bug report: inspect the job's time window and filters, reproduce against the saved snapshot, explain the root cause in plain language, prepare a regression-tested fix in an isolated worktree, and propose a correction notice only if requested.
+
+### 1.5 Explicit Human Decisions & Approvals
+- Record every decision verbatim in the handoff thread. Approvals are granted **per item** (never blanket): new external recipient, new ERP posting type, ledger/record deletion, new scheduled task, or public showcase push.
+
+### 1.6 End-of-Day Handover
+- Review open handoffs, summarize overnight scheduled jobs, list items awaiting human approval the next morning, and confirm the next check-in time.
+
+---
+
+## 2. Standing Conventions
+
+- **Operational outputs**: External supplier emails, operational reports, and workbooks are written in clear English and always display **part number + part description** side by side.
+- **Secrets & credentials**: Agents never modify `.env` files and never automate interactive ERP login or MFA.
+- **Factual integrity**: Never fabricate unprovided field values; keep unknown ground-truth fields `NULL` and isolate any proxy estimates in separate derived columns.
+- **Rule evolution**: Whenever the same human request recurs twice, add a concise entry under §1 referencing the governing decision rather than duplicating prose across multiple documents.

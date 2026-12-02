@@ -1,0 +1,88 @@
+# Operating Rules — Production Plant Agent Governance
+
+This document summarizes the standing operating rules used in production to balance **continuous plant supply**, **safe mail and ERP side effects**, and **strict change control**. Agents read this document alongside [`docs/WORKING_PLAYBOOK.md`](WORKING_PLAYBOOK.md) at session start and after any context reset.
+
+---
+
+## 1. Supplier Truck Plan Always-Send Rule
+
+When a supplier portal export shows unexpected variance, **silently holding a morning truck plan is worse than sending with an operator warning** because trucks stop rolling.
+
+- **Morning run (AM)**:
+  - Empty or unreadable exports retry every **5 minutes** for up to **30 minutes**.
+  - If an export downloads cleanly but day-total cross-check exceeds the configured mismatch threshold (e.g., `> 15%`), retry **once after 5 minutes**. If the mismatch persists, **send the supplier truck plans immediately** (without alarming notes to suppliers) and send an owner-only `[WARNING]` email + alert file.
+  - If the export is still empty or unreadable at the 30-minute cutoff, resend the prior day's authoritative sent plan labeled as a morning carryover update, record today's sent plan of record, and alert the owner.
+- **Afternoon run (PM) & Refresh**:
+  - Retry every **5 minutes** for up to **30 minutes** on empty/unreadable downloads or cross-check mismatches.
+  - If a cross-check mismatch or demand-anomaly flag persists at the cutoff, **send the plan anyway** with a calm, plain-English one-line note under the greeting (`"Note: This plan may be updated later today if the schedule changes; please load as shown."` — never include internal metrics or error jargon) and send an owner-only `[WARNING]`.
+  - Fail closed (`FAILED` + owner `[ALERT]`, zero supplier mails) **only** if the afternoon export remains empty or unreadable after the cutoff (preserving the morning plan).
+- **Per-run supplier idempotency**: At most **one email per canonical supplier per run**, even when multiple vendor codes map to the same physical supplier.
+
+---
+
+## 2. Mail Delivery Safety & Deferred Sent-Items Audit
+
+Local desktop mail clients (such as Outlook COM) can lock or stall queued messages if automation inspects items inside the Outbox folder.
+
+- **Zero Outbox item access**: Automation must **never** iterate or open individual items inside `Outbox` (`Outbox.Items.Item(i)` is forbidden). Only read-only `Outbox.Items.Count` is allowed.
+- **No pre-send extended property reads** and **no inline post-send polling** that touches the Outbox.
+- **Deferred Sent-Items-only audit**:
+  - Every mail-sending path records its dispatched subject and timestamp into a local audit queue inside a non-throwing wrapper (`try/except`) so an audit logging failure can **never** fail or block an email send.
+  - A lightweight scheduled auditor runs every **10 minutes** during operating hours, reads **Sent Items only**, confirms delivery, and raises an owner alert only if a queued mail is still absent after 10 minutes.
+- **No automatic resend**: Unconfirmed emails are never auto-resent; resends happen only on explicit human instruction, at most once per recipient.
+
+---
+
+## 3. Authoritative Sent Plan of Record
+
+Receipt-matching and next-morning supplier status reports must judge deliveries against **the exact plan last sent to the supplier**, not a freshly recomputed portal snapshot that may have shifted overnight.
+
+- **Pre-ingest merge**: Before attributing next-morning early receipts (e.g., `00:00–07:30` receipts belonging to the previous workday's open balance), merge authoritative sent plan quantities into the per-part open-quantity cap so legitimate overnight deliveries are never dropped or misreported as `NOT_DELIVERED`.
+- **Fail-safe on corrupted plan record**: If a sent record exists for the workday but its archived attachment cannot be parsed, block external supplier dispatch and divert an alert to the owner only.
+
+---
+
+## 4. ERP Session Cap & Strict Idle User-Window Borrow
+
+Desktop ERP GUIs enforce a low concurrent session limit per user. Automation must protect active human work while avoiding unnecessary job stalls when idle main-menu windows occupy the session cap.
+
+- **Session cap**: Keep concurrent live sessions below the ERP hard limit (e.g., soft cap `4` under a hard limit of `6`).
+- **Idle window borrow (fail closed)**: Only when live sessions reach the cap and no automation session is free, automation may temporarily borrow **one** user session **only if all five guards pass**:
+  1. The window is on the **main menu only** (never an active posting, order, or query transaction).
+  2. No modal dialog is open and the session is not busy.
+  3. The status bar has no warning, error, or unsaved-data text.
+  4. The window is **not** the active desktop foreground window.
+  5. Verified keyboard/mouse idle time is at least **120 seconds** (unknown idle state refuses borrow).
+- **Mandatory clean return**: In a `finally` block, always navigate the borrowed window back to the main menu (`/n`). **Never close the user's window, never log off, and never register a borrowed window as a permanent automation session.** If returning to the main menu fails, emit a high-priority alert file. Log every borrow to an append-only audit JSONL and surface 24-hour borrow counts in the morning ops summary.
+
+---
+
+## 5. Month-Start Posting Date Discipline
+
+At month-end / month-start boundaries, ERP interface error and backlog clearing transfers must respect accounting period alignment.
+
+- **Error-date basis**: Determine the posting/document date from the underlying error snapshot's error date:
+  - **Prior-month error**: Post with document date and posting date equal to the **last calendar day of the prior month**.
+  - **Current-month error**: Post with **today's date**.
+  - **Mixed-month material**: Split transfer quantities by error date into separate documents (prior-month share on prior month-end; current-month share on today's date). If per-error attribution is ambiguous, never guess — post only the current-month share and list the prior-month remainder for human review.
+  - **Roundtrip transfers**: All legs of a roundtrip must use the exact same date pair.
+  - **Older than prior month (`>= 2` months)**: Never auto-post; list for human review.
+- **Closed accounting period**: If the ERP rejects a prior-month-end posting because the period is closed, **never silently fall back to today's date** — skip the item, write an alert, and notify the owner once per run.
+
+---
+
+## 6. Operational Freeze Windows
+
+Never merge to `main`, restart daemons, push public releases, or run heavy test/database scans during:
+
+- **Morning operational window** (`06:20–07:35` local plant time): daily truck plans, cycle-count publishing, reconciliation, delivery status, and morning ops summary.
+- **Hourly continuous pipeline window** (`hh:00–hh:08`): hourly ERP interface-error resolution cycle.
+- **Afternoon truck-plan window** (`13:10–14:10` local plant time): afternoon supplier plan retry loop and afternoon pulling-plan capture.
+- **Pre-job buffer**: 30 minutes before any scheduled job sharing the modified module, database, or browser profile.
+
+---
+
+## 7. Repository Governance, Backup & Test Isolation
+
+- **Private operations vs. public showcase**: Operational code and data remain strictly local with automated daily verified archive backups. The public showcase contains only generalized architecture, synthetic plant fixtures, and documentation — every release passes automated privacy scans, unit tests, and human-approved review outside freeze windows.
+- **Worktree test isolation**: Automated test suites run exclusively inside isolated git worktrees with explicit test-mode environment flags so tests can never touch live operational ledgers, ERP sessions, or mail clients.
