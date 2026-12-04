@@ -1,13 +1,13 @@
 /* Organization data for the live map. Generalized from the job registry (schedule.yaml) of the running system:
    schedules and structure are real, system-specific codes and names are replaced by generic ones. */
 window.ORG = {
-  asOf: "2026-12-01",
+  asOf: "2026-12-04",
   stats: [
     { label: "Departments", value: "2", sub: "+ HQ governance" },
-    { label: "Live jobs", value: "10", sub: "+ 1 building (LOG-04)" },
-    { label: "Scheduled tasks", value: "27", sub: "Windows Task Scheduler" },
-    { label: "Python", value: "122k", sub: "lines, tests excluded" },
-    { label: "Test modules", value: "142", sub: "synthetic fixtures" },
+    { label: "Live jobs", value: "11", sub: "+ 1 building (LOG-04)" },
+    { label: "Scheduled tasks", value: "28", sub: "Windows Task Scheduler" },
+    { label: "Python", value: "125k", sub: "lines, tests excluded" },
+    { label: "Test modules", value: "145", sub: "synthetic fixtures" },
   ],
   units: [
     { id: "hq", dept: "hq", code: "HQ", name: "HQ Task Manager",
@@ -53,6 +53,14 @@ window.ORG = {
       one: "Nightly raw data for everyone else.",
       does: ["Material movements of the previous day at 02:15", "Warehouse pulling plan at 05:45 and 14:00", "Full bill-of-materials snapshot on Sunday at 04:40"],
       inputs: ["ERP reports", "Warehouse pulling exports"], outputs: ["Raw operations ledger"], guards: ["Retry with session recovery", "Retention rules"] },
+    { id: "bulk", dept: "inv", code: "INV-07", name: "Bulk Consumption",
+      one: "Daily late-evening bulk stock alignment and cost-center goods issue (max 10 lines/doc).",
+      does: ["Reads the daily bulk material list and captures a freshly paired WMS/ERP stock snapshot (<= 300 s skew) at 23:20",
+             "Posts stock-accuracy transfers into the consumption location and goods-issue documents to a fixed cost center (<= 10 lines/doc, pre-save read-back, per-document failure isolation)",
+             "Skips anomalous materials into 'Exceptions — not processed' (OK_WITH_EXCEPTIONS) and quietly counts non-extended parts on one summary line"],
+      inputs: ["Daily bulk material list", "Paired WMS and ERP stock snapshots"],
+      outputs: ["Bounded ERP transfer & goods-issue documents", "Daily bulk consumption summary mail"],
+      guards: ["Paired snapshot <= 300 s skew", "Max 10 lines / document + read-back", "Exception skip-and-report"] },
     { id: "srm", dept: "log", code: "LOG-00", name: "Truck Dispatch",
       one: "Twice a day (+ manual PM refresh): turns portal orders into leveled supplier truck plans without ever causing a shortage.",
       does: ["Downloads portal orders at 06:40 (today) and 13:40 (updated through the next working day), plus on-demand PM refresh when orders change late",
@@ -113,6 +121,7 @@ window.ORG = {
     { unit: "acc", t: "09:40", name: "Weekly hit rate", days: "Sat" },
     { unit: "srm", t: "13:40", name: "Truck plans (updated)", days: "Mon–Sat" },
     { unit: "col", t: "14:00", name: "Pulling plan", days: "Daily" },
+    { unit: "bulk", t: "23:20", name: "Bulk consumption", days: "Daily" },
     { unit: "acc", t: "00:12", name: "Stage-flow ingest", days: "Every 2 h", every: 120 },
     { unit: "gi", t: "00:00", name: "Error resolution cycle", days: "Hourly on the hour (24 h)", daemon: true },
   ],
@@ -133,6 +142,6 @@ window.ORG = {
     { who: "Builder agent", what: "Implements on a work branch with tests", note: "wt/ branch" },
     { who: "Architect agent", what: "Reviews the diff and the test run", note: "review note" },
     { who: "Owner", what: "Approves; postings and mails to others always need this", note: "approval" },
-    { who: "Scheduler", what: "Runs the job; the morning summary reports every slot", note: "25 tasks" },
+    { who: "Scheduler", what: "Runs the job; the morning summary reports every slot", note: "28 tasks" },
   ],
 };

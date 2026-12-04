@@ -46,4 +46,5 @@ This playbook defines the standard operating response for recurring human inputs
 - **Operational outputs**: External supplier emails, operational reports, and workbooks are written in clear English and always display **part number + part description** side by side.
 - **Secrets & credentials**: Agents never modify `.env` files and never automate interactive ERP login or MFA.
 - **Factual integrity**: Never fabricate unprovided field values; keep unknown ground-truth fields `NULL` and isolate any proxy estimates in separate derived columns.
+- **Bundled posting & bulk exception rule**: Multi-line ERP postings never exceed `10` lines per document (`actions/posting_limits.py`). In nightly bulk consumption, any anomalous material is skipped from both transfer and goods issue and listed under **"Exceptions — not processed"** (`OK_WITH_EXCEPTIONS`); non-extended materials remain a single quiet count line.
 - **Rule evolution**: Whenever the same human request recurs twice, add a concise entry under §1 referencing the governing decision rather than duplicating prose across multiple documents.

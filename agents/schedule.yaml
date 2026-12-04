@@ -103,6 +103,15 @@ agents:
     actions: []
     simulated: false
 
+  - id: agent.bulk_consumption
+    name: Bulk Consumption
+    department: inventory
+    job: "07"
+    runs:
+      - {at: "23:20", does: "paired WMS/ERP bulk accuracy transfer and cost-center goods issue (max 10 lines/doc; exceptions skipped and reported)"}
+    actions: [post_stock_transfer]
+    simulated: false
+
   # ---------- Logistics ----------
 
   - id: agent.order_dispatch

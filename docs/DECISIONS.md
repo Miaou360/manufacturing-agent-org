@@ -148,3 +148,11 @@ Short records of the choices that shape this system. Each entry gives the decisi
 **Why.** Incident forensics showed that duplicate first-message delivery (two server `Message-ID`s, one Sent Items copy) was caused by a second headless client instance submitting while still reconnecting on a shared offline cache. Fixing the attach-and-online lifecycle resolves the root cause directly without introducing new cloud app registrations, token storage, or external send permissions.
 
 **Cost.** Scheduled jobs rely on keeping the desktop mail client open on the workstation and must respect local client-session isolation; if transport anomalies persist despite the online gate, cloud API migration remains the documented fallback.
+
+## 19. Bundled ERP postings capped at 10 lines/doc and skip-and-report bulk consumption
+
+**Decision.** Every multi-line bundled ERP posting across all agents is capped at **`<= 10` lines per document** (`actions/posting_limits.py`), with pre-save read-back verification and per-document failure isolation (for example, `21` lines split deterministically into `10 / 10 / 1`). In the nightly **Bulk Consumption** job (`Inventory 07`, `23:20` daily), paired WMS/ERP snapshots must be captured within `<= 300 s`, materials not set up at the consumption location are quietly counted in one summary line, and any material hitting a guard or anomaly is excluded from both transfer and goods issue and reported under **"Exceptions — not processed"** (`OK_WITH_EXCEPTIONS`).
+
+**Why.** Small, bounded ERP documents prevent GUI table-scroll pagination hazards, guarantee every line is visible for pre-save read-back, and limit the blast radius of a single-line ERP lock or posting error to one document chunk rather than aborting the whole nightly run. Skipping anomalous materials cleanly instead of lifting caps or retrying blind preserves accounting integrity while surfacing actionable items in the daily summary.
+
+**Cost.** Larger posting batches produce multiple ERP document numbers per run, so the ledger and daily summary track the exact document number per material line.

@@ -116,6 +116,20 @@
         `Refilled and duplicate-elsewhere bins are verified on the morning floor walk and cross-checked with ${go("count", "Stock Accuracy cycle counting")}.`,
     },
     {
+      id: "bulk",
+      time: "23:20",
+      dept: "inv",
+      unit: "Inventory · Bulk Consumption",
+      title: "Daily bulk consumption summary",
+      tab: "Nightly bulk transfers & cost-center issues",
+      when: "Daily 23:20 (paired WMS/ERP snapshot <= 300 s skew)",
+      who: "Inventory lead, operations owner",
+      decision: "Which bulk materials were aligned and issued to the fixed cost center (<= 10 lines/doc, read-back verified), and which anomalous parts were skipped into 'Exceptions — not processed'?",
+      lead: "Aligns bulk-material stock into the consumption location and posts goods issues to cost center CC-0000 in bounded 10-line documents with per-document failure isolation. Anomalous items are never auto-forced; non-extended items appear as one quiet count line.",
+      nextHtml:
+        `Skipped exception items stay untouched until the underlying receipt or backlog clears (tracked by ${go("interface", "GR / GI Errors")} and ${go("backlog", "Backlog Clear")}).`,
+    },
+    {
       id: "srm",
       time: "06:40 / 13:40",
       dept: "log",

@@ -9,10 +9,14 @@ from ontology.registry import load_registry
 from simulation.run_day import run_day
 
 
-def test_schedule_has_ten_agents_and_valid_actions() -> None:
+def test_schedule_has_eleven_agents_and_valid_actions() -> None:
     schedule = load_schedule()
     agents = all_agents(schedule)
-    assert len(agents) == 10
+    assert len(agents) == 11
+    by_id = {str(a["id"]): a for a in agents}
+    assert "agent.bulk_consumption" in by_id
+    assert by_id["agent.bulk_consumption"]["job"] == "07"
+    assert any(r.get("at") == "23:20" for r in by_id["agent.bulk_consumption"]["runs"])
 
     registry = load_registry(validate=True)
     valid_actions = set(registry.action_types)

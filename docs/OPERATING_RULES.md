@@ -74,6 +74,8 @@ At month-end / month-start boundaries, ERP interface error and backlog clearing 
   - **Roundtrip transfers**: All legs of a roundtrip must use the exact same date pair.
   - **Older than prior month (`>= 2` months)**: Never auto-post; list for human review.
 - **Closed accounting period**: If the ERP rejects a prior-month-end posting because the period is closed, **never silently fall back to today's date** — skip the item, write an alert, and notify the owner once per run.
+- **Bundled ERP postings capped at 10 lines per document**: Every multi-line bundled ERP posting (stock transfers, backlog batches, and bulk goods issues) uses shared `actions/posting_limits.py` (`MAX_LINES_PER_BUNDLED_DOC = 10`). Larger sets split stably by material ID into separate documents (e.g., `21` lines → `10 / 10 / 1`), verify read-back before saving each document, isolate failures per document so remaining chunks still post, and record the exact ERP document number per material.
+- **Bulk consumption anomaly skip-and-report**: Nightly bulk consumption requires a freshly paired WMS/ERP stock snapshot (`<= 300 s` skew). Any material hitting a guard or anomaly (transfer cap exceeded, active goods receipt in flight, open backlog error, non-own stock only, invalid quantity, unmapped location, read-back mismatch, or chunk save failure) is excluded from both the accuracy-alignment transfer and the cost-center goods issue, and listed under **"Exceptions — not processed"** with its reason code (`status = OK_WITH_EXCEPTIONS`, subject appends `(N exceptions)`). Materials not extended at the consumption location are quietly summarized as a single count line rather than an exception.
 
 ---
 
@@ -84,6 +86,7 @@ Never merge to `main`, restart daemons, push public releases, or run heavy test/
 - **Morning operational window** (`06:20–07:35` local plant time): daily truck plans, cycle-count publishing, reconciliation, delivery status, and morning ops summary.
 - **Hourly continuous pipeline window** (`hh:00–hh:08`): hourly ERP interface-error resolution cycle.
 - **Afternoon truck-plan window** (`13:10–14:10` local plant time): afternoon supplier plan retry loop and afternoon pulling-plan capture.
+- **Late-evening bulk consumption window** (`23:20–23:45` local plant time): daily bulk accuracy transfer and cost-center goods-issue posting.
 - **Pre-job buffer**: 30 minutes before any scheduled job sharing the modified module, database, or browser profile.
 
 ---

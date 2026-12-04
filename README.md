@@ -7,7 +7,7 @@
 
 A manufacturing plant's inventory lives in two systems: the **ERP** and the **warehouse system (WMS)**. They drift apart every day — postings fail, receipts lag behind physical scans, and boxes sit somewhere other than where the screen says. People used to hunt these differences down one by one.
 
-This repository is the **autonomous operations team** that reconciles them on a daily schedule. Ten specialized agents across two departments, coordinated by an HQ control tower, do four things every working day:
+This repository is the **autonomous operations team** that reconciles them on a daily schedule. Eleven specialized agents across two departments, coordinated by an HQ control tower, do four things every working day:
 
 - read ERP, WMS, and supplier-portal snapshots into append-only ledgers;
 - execute guarded, reversible fixes when every safety check passes;
@@ -108,6 +108,8 @@ Every automated side effect is gated by explicit, unit-tested safety checks. Whe
 | **Portal Demand & Order Anomaly Guard** | Action | Dispatching supplier truck plans silently when upstream portal demand or order quantities jump unexpectedly vs. prior baseline (always-send ground rule: morning sends + owner `[WARNING]`; afternoon retries 30 min then sends with calm 1-line note + owner `[WARNING]`). | `SENT_WITH_WARNING` + owner alert |
 | **Deferred Sent-Items-Only Mail Audit** | Runtime | Touching desktop mail Outbox items (which can stall delivery) or missing failed sends; zero Outbox item access, exception-safe enqueue hooks, and 10-min Sent-Items-only audit (`no auto-resend`). | Out-of-band owner alert after 10 min |
 | **Month-Start Prior-Month Posting Date Guard** | Runtime | Posting prior-month ERP errors with the new month's date (or falling back to today when the prior period is closed); splits mixed-month quantities by error date and keeps roundtrips on one date pair. | Prior month-end date or `SKIP` + owner alert |
+| **Bundled Posting Line Limit (`<= 10` lines/doc)** | Action | Oversized multi-line ERP postings or GUI table-scroll errors; splits batches stably (`21 -> 10 / 10 / 1`), runs pre-save read-back, and isolates failures per document (`actions/posting_limits.py`). | Remaining chunks post; failed chunk logged |
+| **Bulk Consumption Paired Snapshot & Exception Gate** | Logic / Action | Consuming bulk materials on stale stock (`> 300 s` WMS/ERP skew) or anomalous parts (cap exceeded, in-flight GR, open backlog); skips anomalous parts into **"Exceptions — not processed"** (`OK_WITH_EXCEPTIONS`) and quietly counts non-extended parts. | `STOPPED_STALE_SNAPSHOT` or `OK_WITH_EXCEPTIONS` |
 | **Dedicated ERP Role Locks & Strict Idle Borrow** | HQ Runtime | Touching active human ERP windows; serializes ERP writes under a single-writer mutex and, at session cap, borrows only a verified idle main-menu window (`>= 120s`, non-foreground) with mandatory `/n` return. | Clean `/n` return or defer |
 | **Production Test Isolation Guard** | HQ / CI | Test runs touching live operational ledgers or external portals (`CODES_TEST_MODE=1` + offline browser route block). | Refuses to run on live checkout |
 | **Holiday Quiet Mode + Dated Exceptions** | HQ Runtime | Sending routine operational/supplier mail on plant closure days while still keeping daily ledgers alive. | `HELD_QUIET_DAY` locally; alerts still fire |
@@ -118,9 +120,9 @@ Details: [`docs/SAFETY.md`](docs/SAFETY.md) · Operating rules: [`docs/OPERATING
 
 ---
 
-## A Day in the Life (`02:15 → 18:00`)
+## A Day in the Life (`02:15 → 23:20`)
 
-One typical Tuesday across HQ, Inventory (`00–06`), and Logistics (`00, 02, 03`; plus `04` **`🚧 Building`** — not scheduled yet):
+One typical Tuesday across HQ, Inventory (`00–07`), and Logistics (`00, 02, 03`; plus `04` **`🚧 Building`** — not scheduled yet):
 
 | Time | Agent | What Happens | Output / Guard Triggered |
 | :---: | :--- | :--- | :--- |
@@ -140,6 +142,7 @@ One typical Tuesday across HQ, Inventory (`00–06`), and Logistics (`00, 02, 03
 | **09:15** | **Inventory 00** · Shadow ML | Trains gradient-boosted model on confirmed past audits (`run_date < today`) in strict shadow mode — zero emails, zero floor edits. | Shadow ranking CSV + overlap metric |
 | **09:30** | **Warehouse Team** (People) | Returns physical bin counts; facts-only ingest separates timing movements from true discrepancies and closes the same-day feedback loop. | Ground-truth `CountResult` rows |
 | **13:40** | **Logistics 00** · Truck Dispatch | Downloads refreshed portal demand for tomorrow and dispatches updated supplier truck plans (PM). | Per-supplier truck plans (PM) |
+| **23:20** | **Inventory 07** · Bulk Consumption | Reads daily bulk material list, captures paired WMS/ERP stock (`<= 300 s` skew), posts stock-accuracy transfers into the consumption location and cost-center goods issues (`<= 10` lines/doc, pre-save read-back, per-doc failure isolation). | Posted docs + `"Exceptions — not processed"` summary |
 | **Every `:00`** | **Inventory 01** · Continuous Daemon | 24/7 hourly loop clearing safe interface errors and posting accuracy-preserving or stock-neutral roundtrip transfers under the ERP write lock. | Continuous `action_log` & transfer ledger |
 | **🚧 Building** | **Logistics 04** · Supplier OTIF (`not scheduled`) | Weekly owner-only supplier delivery scorecard (order vs. WMS receipt → 70/30 score → 2-tab `Scorecard` + `Detail` workbook; separate from ERP↔WMS GR matching). | [`templates/supplier_otif/`](templates/supplier_otif/) (synthetic sample only) |
 
@@ -182,8 +185,8 @@ Using the 4-part synthetic dataset in [`demo/sample_dataset.json`](demo/sample_d
 .github/workflows/ci.yml   GitHub Actions CI (ubuntu-latest, pip cache, privacy_guard, pytest, demo)
 ontology/                  objects.yaml · links.yaml · actions.yaml · registry.py
 ledgers/                   append-only SQLite snapshot store with provenance, schema.sql
-logic/                     turnover_profile · count_selection · truck_leveling · mismatch_cause · receipt_matching
-actions/                   guards · action_log · one guarded module per action
+logic/                     turnover_profile · count_selection · truck_leveling · mismatch_cause · receipt_matching · bulk_consumption
+actions/                   guards · posting_limits · action_log · one guarded module per action
 adapters/                  interfaces + offline fakes for ERP, WMS, supplier portal, mail
 agents/                    schedule.yaml · run_agent.py
 simulation/                full-day synthetic plant + run_day
