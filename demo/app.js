@@ -36,7 +36,7 @@
     return b;
   }
   function renderOrg() { window.renderOffice($("org"), O, select); }
-  const SAMPLE = { hq: "morning", acc: "count", gi: "interface", bkl: "backlog", ana: "weekly", rec: "recon", rbin: "release_lag", srm: "srm", dlv: "delivery", grr: "gr_recon" };
+  const SAMPLE = { hq: "morning", acc: "count", gi: "interface", bkl: "backlog", ana: "weekly", rec: "recon", rbin: "release_lag", bulk: "bulk", srm: "srm", dlv: "delivery", grr: "gr_recon" };
   function renderDetail() {
     const u = unitById[selected];
     const tasks = O.tasks.filter((t) => t.unit === u.id).sort((a, b) => mins(a.t) - mins(b.t));

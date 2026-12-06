@@ -16,10 +16,11 @@ from actions.posting_limits import (
 from logic.bulk_consumption import (
     REASON_CHUNK_POST_FAILED,
     REASON_OPEN_BACKLOG_ERROR,
-    REASON_QTY_CAP_EXCEEDED,
     REASON_READBACK_MISMATCH,
     REASON_RECEIPT_IN_FLIGHT,
+    REASON_WMS_MISSING_OR_ZERO,
     BulkMaterialState,
+    select_physical_check_bulk_exceptions,
 )
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -120,10 +121,10 @@ def test_bulk_consumption_21_clean_parts_split_10_10_1_plus_exceptions_and_quiet
         BulkMaterialState(
             material_id="MAT-0024",
             description="Bulk Clamp Bolt M10",
-            erp_consumption_qty=100,
-            erp_source_qty=4000,
-            wms_consumption_qty=3100,
-            wms_source_qty=1000,
+            erp_consumption_qty=500,
+            erp_source_qty=1000,
+            wms_consumption_qty=0,
+            wms_source_qty=0,
         )
     )
     # 2 parts not extended at consumption location -> quiet count only, NOT in exceptions
@@ -165,8 +166,45 @@ def test_bulk_consumption_21_clean_parts_split_10_10_1_plus_exceptions_and_quiet
     assert exc_codes == {
         "MAT-0022": REASON_RECEIPT_IN_FLIGHT,
         "MAT-0023": REASON_OPEN_BACKLOG_ERROR,
-        "MAT-0024": REASON_QTY_CAP_EXCEEDED,
+        "MAT-0024": REASON_WMS_MISSING_OR_ZERO,
     }
+    # Only physical-check exceptions (not GR/backlog paperwork) feed next-day 'Extra — bulk exceptions'
+    physical_ids = [e.material_id for e in report.next_day_cycle_count_exceptions]
+    assert physical_ids == ["MAT-0024"]
+    assert [e.material_id for e in select_physical_check_bulk_exceptions(report.exceptions)] == ["MAT-0024"]
+
+
+def test_bulk_consumption_large_verified_gap_posts_without_quantity_cap_and_zero_read_blocks() -> None:
+    mats = [
+        # 30,000 EA accuracy gap posts normally with NO quantity cap (owner decision 2026-12-06)
+        BulkMaterialState(
+            material_id="MAT-1001",
+            description="Bulk Fastener Large Pack",
+            erp_consumption_qty=214000,
+            erp_source_qty=40000,
+            wms_consumption_qty=244000,
+            wms_source_qty=10000,
+        ),
+        # Explicit missing WMS read while ERP holds stock -> exception + next-day cycle count
+        BulkMaterialState(
+            material_id="MAT-1002",
+            description="Bulk Washer Missing WMS",
+            erp_consumption_qty=2000,
+            erp_source_qty=5000,
+            wms_consumption_qty=0,
+            wms_source_qty=0,
+            wms_missing=True,
+        ),
+    ]
+    report = execute_bulk_consumption(mats, snapshot_skew_seconds=30, cost_center="CC-0000")
+    assert report.status == "OK_WITH_EXCEPTIONS"
+    assert len(report.transfer_chunks) == 1
+    assert report.transfer_chunks[0].lines[0].qty == 30000
+    assert len(report.posted_lines) == 1
+    assert report.posted_lines[0]["material_id"] == "MAT-1001"
+    assert report.posted_lines[0]["qty"] == 244000
+    assert [e.reason_code for e in report.exceptions] == [REASON_WMS_MISSING_OR_ZERO]
+    assert [e.material_id for e in report.next_day_cycle_count_exceptions] == ["MAT-1002"]
 
 
 def test_bulk_consumption_chunk_failure_adds_exception_and_keeps_other_chunks() -> None:
@@ -205,3 +243,19 @@ def test_sample_bulk_consumption_html_report_present_and_generalized() -> None:
     assert "DOC-900000001" in html
     assert "CC-0000" in html
     assert "MAT-0001" in html
+
+
+def test_demo_floor_and_office_wire_bulk_consumption_desk() -> None:
+    office_js = (REPO_ROOT / "demo" / "office.js").read_text(encoding="utf-8")
+    app_js = (REPO_ROOT / "demo" / "app.js").read_text(encoding="utf-8")
+    outputs_app_js = (REPO_ROOT / "demo" / "outputs_app.js").read_text(encoding="utf-8")
+    floor_html = (REPO_ROOT / "demo" / "floor.html").read_text(encoding="utf-8")
+
+    assert 'bulk: "Aligns bulk stock and books it to its cost center every night"' in office_js
+    assert '["bulk", "23:20", "Bulk consumption summary", "inv", "bulk"]' in office_js
+    assert 'bulk: "bulk"' in app_js
+    assert '"bulk",' in outputs_app_js
+    assert 'id:"bulk"' in floor_html
+    assert 'job:"JOB 07"' in floor_html
+    assert 't:"23:20"' in floor_html
+    assert 'sub:"8 jobs"' in floor_html

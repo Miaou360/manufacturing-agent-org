@@ -63,6 +63,7 @@ It is defined in YAML and validated by `ontology/registry.py`. `registry.materia
 | `truck_leveling` | Assigns order lines to truck runs across three supplier modes: fixed-slot leveling (pull forward only when overloaded), dynamic dispatch (daily portal total fixed, same-day departure times flexible, adding minimum extra boxes only on projected stockout), and daily-pallet-pickup summaries (for dedicated-pickup partners such as Supplier B). |
 | `mismatch_cause` | One of five cause classes per count result: line scan miss, empty bin, bin-to-bin miss, part missing, wrong part. |
 | `receipt_matching` | Matches each receipt to the prior day's dispatch plan with a receipt-completeness guard (`G6`) that blocks supplier mail on partial downloads, plus an owner-only review gate before live supplier release. |
+| `bulk_consumption` | Validates paired WMS/ERP snapshot skew (`<= 300 s`), applies skip-and-report guards (no quantity cap on stock-accuracy transfers; missing/zero WMS read, in-flight GR, open backlog), and separates physical-check exceptions for next-day cycle counting. |
 
 ## Layer 4 — Actions
 
@@ -81,7 +82,7 @@ It is defined in YAML and validated by `ontology/registry.py`. `registry.materia
 
 ## Agents
 
-The ten live production agents are defined in [`agents/schedule.yaml`](../agents/schedule.yaml): seven inventory jobs and three logistics jobs, coordinated by HQ. One additional logistics job — **Logistics 04 (`Supplier OTIF`)** — is currently **`🚧 Building`** (not scheduled yet; weekly owner-only scorecard template and synthetic sample in [`templates/supplier_otif/`](../templates/supplier_otif/), separate from ERP↔WMS GR matching in Logistics 03 and Inventory 01). Five of the live agents run in the simulation. Four shared operational controls sit with HQ:
+The eleven live production agents are defined in [`agents/schedule.yaml`](../agents/schedule.yaml): eight inventory jobs and three logistics jobs, coordinated by HQ. One additional logistics job — **Logistics 04 (`Supplier OTIF`)** — is currently **`🚧 Building`** (not scheduled yet; weekly owner-only scorecard template and synthetic sample in [`templates/supplier_otif/`](../templates/supplier_otif/), separate from ERP↔WMS GR matching in Logistics 03 and Inventory 01). Five of the live agents run in the simulation. Four shared operational controls sit with HQ:
 
 - **Morning freeze, 06:20–07:35.** No code changes and no heavy batch jobs while the morning outputs are produced.
 - **Dedicated ERP automation sessions and single-writer lock.** Automation opens dedicated read and write ERP sessions tracked by window handle so human sessions remain untouched, with automatic fallback only if the session cap is reached and a single-writer mutex serializing ERP writes.
@@ -99,7 +100,7 @@ One simulated day runs in schedule order. Each step takes its time from `schedul
 | 08:00 | GR/GI Errors | One hourly cycle: clear safe errors, post guarded transfers |
 | 09:30 | Warehouse team (people) | Count results come back and are recorded as facts |
 
-The afternoon truck run, the backlog jobs, GR reconciliation, release lag and the collector are listed in `schedule.yaml` with their real times, but are not simulated.
+The afternoon truck run, the backlog jobs, GR reconciliation, release lag, the collector, and nightly bulk consumption are listed in `schedule.yaml` with their real times, but are not simulated.
 
 ## Why it is built this way
 

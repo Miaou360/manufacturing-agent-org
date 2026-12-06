@@ -153,6 +153,18 @@ Short records of the choices that shape this system. Each entry gives the decisi
 
 **Decision.** Every multi-line bundled ERP posting across all agents is capped at **`<= 10` lines per document** (`actions/posting_limits.py`), with pre-save read-back verification and per-document failure isolation (for example, `21` lines split deterministically into `10 / 10 / 1`). In the nightly **Bulk Consumption** job (`Inventory 07`, `23:20` daily), paired WMS/ERP snapshots must be captured within `<= 300 s`, materials not set up at the consumption location are quietly counted in one summary line, and any material hitting a guard or anomaly is excluded from both transfer and goods issue and reported under **"Exceptions — not processed"** (`OK_WITH_EXCEPTIONS`).
 
-**Why.** Small, bounded ERP documents prevent GUI table-scroll pagination hazards, guarantee every line is visible for pre-save read-back, and limit the blast radius of a single-line ERP lock or posting error to one document chunk rather than aborting the whole nightly run. Skipping anomalous materials cleanly instead of lifting caps or retrying blind preserves accounting integrity while surfacing actionable items in the daily summary.
+**Why.** Small, bounded ERP documents prevent GUI table-scroll pagination hazards, guarantee every line is visible for pre-save read-back, and limit the blast radius of a single-line ERP lock or posting error to one document chunk rather than aborting the whole nightly run. Skipping anomalous materials cleanly instead of retrying blind preserves accounting integrity while surfacing actionable items in the daily summary.
 
 **Cost.** Larger posting batches produce multiple ERP document numbers per run, so the ledger and daily summary track the exact document number per material line.
+
+## 20. No quantity cap on bulk accuracy transfers, zero-read guard, next-day count handoff & BOM session fallback (2026-12-06)
+
+**Decision.**
+- **No quantity cap on bulk stock-accuracy transfers**: By owner decision (`2026-12-06`), single-line quantity caps on nightly bulk stock-accuracy transfers are removed for all materials; large verified gaps (e.g., `30,000 EA`) post normally when all remaining guards pass.
+- **Missing/zero WMS read guard (`WMS_MISSING_OR_ZERO`)**: If ERP holds warehouse stock for a bulk material but the paired WMS snapshot returned a missing or zero read, the material is skipped into **"Exceptions — not processed"** rather than acted upon.
+- **Physical-check bulk exceptions → next-day count list**: Bulk exceptions that need physical floor verification (excluding pure GR/backlog paperwork) are appended to the next day's cycle-count list as a separate **"Extra — bulk exceptions"** section without consuming fixed model/random slots or distorting hit-rate metrics.
+- **Weekly BOM collector session fallback**: The Sunday BOM collector acquires its ERP session through the shared fallback helper (reusing an existing automation slot or borrowing a verified idle main-menu window with mandatory `/n` return) so high workstation commit memory does not drop the weekly snapshot.
+
+**Why.** Bulk fasteners routinely carry tens of thousands of pieces per pallet, so an arbitrary single-line transfer cap stalled legitimate alignments every night while real data-quality risks (missing/zero WMS exports, stale pairs, active receipts, open backlogs, and read-back mismatches) are better caught by direct data-integrity guards and next-day floor verification. Similarly, allowing the weekly read-only BOM snapshot to use session fallback avoids silent Sunday data gaps under elevated memory pressure.
+
+**Cost.** Accuracy-alignment transfers rely on paired snapshot freshness (`<= 300 s`), the missing/zero WMS read guard, and pre-save read-back rather than a fixed piece ceiling, and the cycle-count generator tracks bulk-exception rows under a separate isolated lane code.

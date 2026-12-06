@@ -112,6 +112,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelate
         <button type="button" data-t="07:25">07:30 Counting · receipt check</button>
         <button type="button" data-t="08:25">08:30 Second pass</button>
         <button type="button" data-t="13:35">13:40 Truck update</button>
+        <button type="button" data-t="23:15">23:20 Bulk</button>
         <button type="button" data-t="01:00">Night</button>
       </div>
       <div class="clockbox"><div class="clock" id="clock">06:35</div><div class="daylbl">Weekday · 1× = one day in 4 min</div></div>
@@ -232,7 +233,7 @@ const AGENTS = [
     reads:"Job registry and every job's run log", makes:"Morning operations summary · nightly ledger backups · owner-only system alerts", guards:"single ERP session · morning freeze 06:20–07:35 · secret scanner · really-sent check" },
   { id:"acc",  team:"inv", job:"JOB 00", name:"Stock Accuracy",        desk:[132, 102], aisle:AISLE_A,
     when:"06:50 count list, Mon–Sat · 07:15 and every 2 h shadow scores · 09:15 model shadow · Sat 09:40 weekly report",
-    one:"Picks the bins most worth counting today, and learns from what the warehouse team finds.",
+    one:"Picks the bins most worth counting today, appends physical-check bulk exceptions as a separate 'Extra — bulk exceptions' section outside model slots, and learns from what the warehouse team finds.",
     reads:"Warehouse box-level stock, receipt and issue history, count results", makes:"Daily count list · Saturday high-rack list and weekly report · shadow model scores", guards:"count scope · recent-match skip · fresh snapshot · facts only" },
   { id:"gi",   team:"inv", job:"JOB 01", name:"GR/GI Errors",          desk:[176, 102], aisle:AISLE_A,
     when:"Every hour, around the clock · 07:18 deletion list · 07:30 report · 08:08 post-check",
@@ -256,8 +257,12 @@ const AGENTS = [
     reads:"WMS box-level stock (storage location and bin)", makes:"Release-lag report, every box ranked by signal", guards:"read-only · owner-only alerts" },
   { id:"col",  team:"inv", job:"JOB 06", name:"Data Collector",        desk:[220, 160], aisle:AISLE_B,
     when:"02:15 movements · 05:45 and 14:00 pulling plan · Sun 04:40 bills of material",
-    one:"Brings in the raw data everyone else works from.",
-    reads:"ERP movement reports, WMS pulling plan, bills of material", makes:"Raw operations ledger", guards:"retry with session recovery · retention rules" },
+    one:"Brings in the raw data everyone else works from, with ERP session-cap fallback on the weekly BOM collector so high memory never drops the Sunday snapshot.",
+    reads:"ERP movement reports, WMS pulling plan, bills of material", makes:"Raw operations ledger", guards:"retry with session recovery & fallback · retention rules" },
+  { id:"bulk", team:"inv", job:"JOB 07", name:"Bulk Consumption",      desk:[264, 160], aisle:AISLE_B,
+    when:"23:20 daily",
+    one:"Aligns bulk stock into the consumption location (no quantity cap on stock-accuracy transfers) and books it to its cost center every night (max 10 lines/doc, pre-save read-back). Anomalous parts are skipped into 'Exceptions — not processed' and physical-check items feed tomorrow's count list.",
+    reads:"Daily bulk material list, paired ERP and WMS stock (<= 300 s skew)", makes:"Bounded ERP transfers & cost-center issues · daily bulk consumption summary · next-day count extras", guards:"paired snapshot <= 300 s · missing/zero WMS read · active GR / backlog · read-back · max 10 lines/doc" },
   { id:"srm",  team:"log", job:"JOB 00", name:"Truck Dispatch",        desk:[316, 102], aisle:AISLE_A,
     when:"06:40 and 13:40, Mon–Sat",
     one:"Reads the supplier portal, levels each supplier's orders across its truck slots (fixed slots, or dynamic dispatch by arrival time for one supplier), and emails every supplier its truck schedule. If the portal's demand suddenly jumps, that supplier's schedule is held and the owner decides.",
@@ -277,12 +282,12 @@ const AGENTS = [
 ];
 const byId = Object.fromEntries(AGENTS.map(a => [a.id, a]));
 AGENTS.forEach(a => { a.seat = [a.desk[0] + 14, a.desk[1] + 2]; a.exit = [a.desk[0] + 14, a.aisle]; });
-const CHANGE = [[206, 242], [250, 242]];
+const CHANGE = [[206, 248], [250, 248]];
 const SIGNS = [
-  { team:"inv", x:278, y:170, title:"Inventory", sub:"7 jobs" },
-  { team:"log", x:353, y:206, title:"Logistics", sub:"3 jobs · 1 building" },
+  { team:"inv", x:214, y:204, title:"Inventory", sub:"8 jobs" },
+  { team:"log", x:353, y:204, title:"Logistics", sub:"3 jobs · 1 building" },
   { team:"hq",  x:298, y:44,  title:"HQ",        sub:"governance" },
-  { team:"chg", x:168, y:246, title:"Change desk", sub:"build · review" },
+  { team:"chg", x:168, y:252, title:"Change desk", sub:"build · review" },
 ];
 
 /* ============ The day ============ */
@@ -309,6 +314,7 @@ const EVENTS = [
   { a:"acc", t:"09:15", src:[], work:6, text:"Model scores today's bins in shadow" },
   { a:"srm", t:"13:40", src:["portal"], work:10, mail:true, text:"Emails each supplier its updated schedule through the next working day", guard:"ok" },
   { a:"col", t:"14:00", src:["wms"], work:6, text:"Collects the afternoon pulling plan" },
+  { a:"bulk",t:"23:20", src:["erp","wms"], work:10, to:["lead"], doc:"Bulk consumption summary", text:"Aligns bulk stock (no qty cap) and books cost-center issues (<= 10 lines/doc); skips anomalies", guard:"ok" },
 ];
 for (let h = 0; h < 24; h++) {
   if (h === 7) continue;
@@ -460,7 +466,7 @@ const bg = document.createElement("canvas"); bg.width = CW; bg.height = CH;
   F(84, 190, 16, 14, "#2c2c2e"); F(86, 192, 12, 8, "#30b0c7"); F(90, 204, 4, 6, "#48484a");
   // team zones (soft tinted floor)
   const zone = (x, y, w, h, c) => { b.fillStyle = c; b.globalAlpha = .07; b.fillRect(x, y, w, h); b.globalAlpha = .45; b.fillRect(x, y, w, 1); b.fillRect(x, y + h - 1, w, 1); b.fillRect(x, y, 1, h); b.fillRect(x + w - 1, y, 1, h); b.globalAlpha = 1; };
-  zone(124, 88, 180, 106, TEAM.inv); zone(308, 88, 90, 106, TEAM.log); zone(226, 28, 104, 44, TEAM.hq); zone(150, 222, 150, 52, TEAM.chg);
+  zone(124, 88, 180, 106, TEAM.inv); zone(308, 88, 90, 106, TEAM.log); zone(226, 28, 104, 44, TEAM.hq); zone(150, 228, 150, 52, TEAM.chg);
   // signposts (board drawn here, text is HTML)
   for (const s of SIGNS) {
     const w = 52, h = 18; const x = s.x - w / 2, y = s.y - h / 2;
@@ -537,7 +543,7 @@ const screenEl = document.getElementById("screen");
 const pct = (x, y, el) => { el.style.left = (x / CW * 100) + "%"; el.style.top = (y / CH * 100) + "%"; };
 function label(html, x, y, cls) { const el = document.createElement("div"); el.className = "lbl " + cls; el.innerHTML = html; pct(x, y, el); screenEl.appendChild(el); return el; }
 label("<b>ERP</b>", 56, 26, "room"); label("<b>Warehouse</b>", 56, 100, "room"); label("<b>Supplier dock</b>", 40, 187, "room"); label("<b>Portal</b>", 92, 214, "room minor");
-const SHORT = { rec: "Reconciliation", grr: "Receipt Recon", otif: "Scorecard" };
+const SHORT = { rec: "Reconciliation", col: "Collector", bulk: "Bulk Consume", grr: "Receipt Recon", otif: "Scorecard" };
 for (const a of AGENTS) label(`<small>${a.job}${a.building ? " · 🚧 building" : ""}</small><b>${SHORT[a.id] || a.name}</b>`, a.desk[0] + 14, a.desk[1] + 15, "desk");
 for (const [id, p] of Object.entries(PEOPLE)) label(`<b>${p.name}</b>`, 462, p.y + 10, "desk");
 for (const s of SIGNS) { const el = document.createElement("div"); el.className = "sign"; el.innerHTML = `<b>${s.title}</b><small>${s.sub}</small>`; pct(s.x, s.y, el); screenEl.appendChild(el); }
@@ -666,10 +672,12 @@ function ticker() {
     const li = document.createElement("li"); li.innerHTML = `<time>${fmt(l.t)}</time><span>${dot}<span class="who">${whoName(l.who)}</span> — ${l.text}${b}</span>`; tickerEl.appendChild(li);
   }
 }
+const SAMPLE_OUT = { hq:"morning", acc:"count", gi:"interface", bkl:"backlog", ana:"weekly", rec:"recon", rbin:"release_lag", bulk:"bulk", srm:"srm", dlv:"delivery", grr:"gr_recon" };
 function showAgent(id) {
   const a = byId[id], when = a.when;
+  const sampleLink = SAMPLE_OUT[id] ? `<p style="margin-top:12px;margin-bottom:0"><a href="outputs.html#${SAMPLE_OUT[id]}" style="color:var(--accent);font-weight:600;text-decoration:none">See sample output →</a></p>` : "";
   detailEl.innerHTML = `<h2>Agent</h2><h3>${a.name}</h3><div class="meta"><span style="color:${TEAM[a.team]}">●</span> ${TEAM_NAME[a.team]} · ${a.job}${a.building ? " · 🚧 Building — not scheduled yet" : ""}</div><p>${a.one}</p>
-  <dl><dt>When</dt><dd>${when}</dd><dt>Reads</dt><dd>${a.reads}</dd><dt>Produces</dt><dd>${a.makes}</dd><dt>Guards</dt><dd>${a.guards}</dd></dl>`;
+  <dl><dt>When</dt><dd>${when}</dd><dt>Reads</dt><dd>${a.reads}</dd><dt>Produces</dt><dd>${a.makes}</dd><dt>Guards</dt><dd>${a.guards}</dd></dl>${sampleLink}`;
 }
 function showPerson(id) {
   const p = PEOPLE[id];
@@ -695,7 +703,7 @@ cv.addEventListener("click", ev => {
   for (const a of AGENTS) { const st = agentAt(a, T); for (const p of [st.pos || a.seat, [a.desk[0] + 14, a.desk[1]]]) { const d = Math.hypot(p[0] - x, p[1] - 8 - y); if (d < bd) { bd = d; best = () => showAgent(a.id); } } }
   for (const [id, p] of Object.entries(PEOPLE)) { const d = Math.hypot(458 - x, p.y - y); if (d < bd) { bd = d; best = () => showPerson(id); } }
   for (const i of [0, 1]) { const st = teamAt(i, T); if (st) { const d = Math.hypot(st.pos[0] - x, st.pos[1] - 8 - y); if (d < bd) { bd = d; best = () => showPerson("warehouse"); } } }
-  { const d = Math.hypot(240 - x, 236 - y); if (d < bd) { bd = d; best = showChange; } }
+  { const d = Math.hypot(240 - x, 242 - y); if (d < bd) { bd = d; best = showChange; } }
   if (best && bd < 28) best();
 });
 

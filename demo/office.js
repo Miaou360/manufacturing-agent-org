@@ -14,6 +14,7 @@
     rec: svg('<path d="M12 4v16M6 20h12M5 8h14"/><path d="M5 8l-2.5 6a3 3 0 005 0zM19 8l-2.5 6a3 3 0 005 0z"/>'),
     rbin: svg('<path d="M4 8h16v11a1 1 0 01-1 1H5a1 1 0 01-1-1z"/><path d="M3 5h18v3H3zM9.5 13.500h5M12 11.500l-2.5 2 2.5 2"/>'),
     col: svg('<ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"/>'),
+    bulk: svg('<path d="M4 7h16v4H4z"/><path d="M5 11v8h14v-8"/><path d="M9 15h6"/>'),
     srm: svg('<path d="M3 7h11v9H3zM14 10h4l3 3v3h-7z"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/>'),
     dlv: svg('<path d="M4 5h16v14H4z"/><path d="M8 9v6M11 9v6M14 9v3M17 9v3"/><path d="M13.5 15.5l1.5 1.5 3-3"/>'),
     grr: svg('<path d="M7 4h10l3 4v12H4V8z"/><path d="M9 13l2 2 4-4M4 8h16"/>'),
@@ -34,6 +35,7 @@
     rec: "Checks that ERP and WMS agree",
     rbin: "Finds released boxes still sitting in rack bins",
     col: "Brings in the night's raw data and pulling plans",
+    bulk: "Aligns bulk stock and books it to its cost center every night",
     srm: "Levels SRM orders onto supplier trucks without shortages",
     dlv: "Checks yesterday's receipts against yesterday's truck plans at 05:00",
     grr: "Matches warehouse receipt scans to ERP inbound postings",
@@ -68,6 +70,7 @@
     ["acc", "09:40", "Weekly hit-rate report", "inv", "hitrate", "Sat"],
     ["srm", "13:40", "Supplier truck plan (13:40)", "sup", "srm"],
     ["srm", "15:40", "UPDATED truck plan", "sup", "srm-updated"],
+    ["bulk", "23:20", "Bulk consumption summary", "inv", "bulk"],
   ].map(([unit, t, doc, to, out, tag]) => ({ unit, t, m: mins(t), doc, to, out, tag }));
 
   let O, onSelect;

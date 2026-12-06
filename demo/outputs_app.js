@@ -125,9 +125,9 @@
       when: "Daily 23:20 (paired WMS/ERP snapshot <= 300 s skew)",
       who: "Inventory lead, operations owner",
       decision: "Which bulk materials were aligned and issued to the fixed cost center (<= 10 lines/doc, read-back verified), and which anomalous parts were skipped into 'Exceptions — not processed'?",
-      lead: "Aligns bulk-material stock into the consumption location and posts goods issues to cost center CC-0000 in bounded 10-line documents with per-document failure isolation. Anomalous items are never auto-forced; non-extended items appear as one quiet count line.",
+      lead: "Aligns bulk-material stock into the consumption location (no quantity cap on stock-accuracy transfers) and posts goods issues to cost center CC-0000 in bounded 10-line documents with pre-save read-back and per-document failure isolation. Anomalous items (stale pair > 300 s, missing/zero WMS read, in-flight GR, open backlog, read-back mismatch) are never auto-forced; non-extended items appear as one quiet count line.",
       nextHtml:
-        `Skipped exception items stay untouched until the underlying receipt or backlog clears (tracked by ${go("interface", "GR / GI Errors")} and ${go("backlog", "Backlog Clear")}).`,
+        `GR/backlog paperwork exceptions stay untouched until the underlying document clears (${go("interface", "GR / GI Errors")} / ${go("backlog", "Backlog Clear")}); physical-check exceptions are appended to tomorrow's ${go("count", "daily cycle count list")} under a separate "Extra — bulk exceptions" section (outside model slots).`,
     },
     {
       id: "srm",
@@ -194,7 +194,7 @@
       tab: "Did every slot run?",
       when: "Daily 07:35, before the day shift meeting",
       who: "Operations owner",
-      decision: "Did all 25 scheduled pipelines, ledger backups, and scheduled tasks complete cleanly before the shift starts?",
+      decision: "Did all 28 scheduled pipelines, ledger backups, and scheduled tasks complete cleanly before the shift starts?",
       lead: "One HQ health brief auditing every night and early-morning pipeline slot, SQLite ledger backup integrity, disk headroom, and model-vs-random cycle count lift.",
       nextHtml:
         `Each row summarizes one live pipeline on this page: ${go("count", "Stock Accuracy")}, ${go("interface", "GR / GI Errors")}, ${go("backlog", "Backlog Clear")}, ${go("recon", "System Reconciliation")}, ${go("srm", "Truck Dispatch")}, and ${go("alerts", "System Alerts")}.`,
@@ -320,6 +320,7 @@
     "weekly",
     "recon",
     "release_lag",
+    "bulk",
     "srm",
     "srm-updated",
     "delivery",

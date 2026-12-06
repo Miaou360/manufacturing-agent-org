@@ -16,7 +16,6 @@ from actions.posting_limits import (
     execute_chunked_posting,
 )
 from logic.bulk_consumption import (
-    DEFAULT_TRANSFER_QTY_CAP,
     REASON_CHUNK_POST_FAILED,
     REASON_READBACK_MISMATCH,
     BulkException,
@@ -24,6 +23,7 @@ from logic.bulk_consumption import (
     BulkMaterialState,
     BulkTransferLine,
     plan_bulk_consumption,
+    select_physical_check_bulk_exceptions,
 )
 
 
@@ -39,6 +39,7 @@ class BulkConsumptionReport:
     transfer_chunks: list[ChunkPostResult] = field(default_factory=list)
     issue_chunks: list[ChunkPostResult] = field(default_factory=list)
     exceptions: list[BulkException] = field(default_factory=list)
+    next_day_cycle_count_exceptions: list[BulkException] = field(default_factory=list)
     posted_lines: list[dict[str, object]] = field(default_factory=list)
     not_extended_summary_line: str = ""
 
@@ -48,7 +49,6 @@ def execute_bulk_consumption(
     *,
     snapshot_skew_seconds: int,
     cost_center: str = "CC-0000",
-    transfer_qty_cap: int = DEFAULT_TRANSFER_QTY_CAP,
     max_lines_per_doc: int = MAX_LINES_PER_BUNDLED_DOC,
     post_transfer_chunk_fn: Callable[[int, list[BulkTransferLine]], str] | None = None,
     readback_transfer_fn: Callable[[int, list[BulkTransferLine]], tuple[bool, str]] | None = None,
@@ -60,7 +60,6 @@ def execute_bulk_consumption(
         materials,
         snapshot_skew_seconds=snapshot_skew_seconds,
         cost_center=cost_center,
-        transfer_qty_cap=transfer_qty_cap,
     )
     if plan.stale_snapshot:
         return BulkConsumptionReport(
@@ -159,6 +158,7 @@ def execute_bulk_consumption(
         transfer_chunks=transfer_chunks,
         issue_chunks=issue_chunks,
         exceptions=exceptions,
+        next_day_cycle_count_exceptions=list(select_physical_check_bulk_exceptions(exceptions)),
         posted_lines=posted_lines,
         not_extended_summary_line=plan.not_extended_summary_line,
     )
