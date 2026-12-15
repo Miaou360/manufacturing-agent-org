@@ -20,6 +20,7 @@ When a supplier portal export shows unexpected variance, **silently holding a mo
 - **Target-supplier anomaly scope**: Consistency and demand-anomaly checks are scoped to the configured target suppliers; variance in non-target supplier materials is recorded as informational only and never triggers rejection, retries, holds, or owner warnings.
 - **Manual Morning Refresh (`AM Refresh`)**: When upstream planning re-runs morning stock/urgent calculations after `06:40`, an operator-triggered AM Refresh re-downloads today's core exports into an isolated staging directory (leaving the `06:40` baseline untouched), freezes departed trucks (`<= now + 30 min`) at already-sent quantities, never moves unfrozen already-sent quantities to a later truck, routes departed-slot portal additions to the earliest unfrozen truck, recomputes additional quantities fresh (`max(0, need - new_portal_order)`), falls back to previously sent plans if leveling post-checks fail, and sends `UPDATED` only to suppliers whose remaining trucks changed (or a normal first AM plan to previously unsent suppliers that gained today orders).
 - **Upstream planning-team morning additional alert**: On morning and AM Refresh runs, when any target-supplier part requires Day-0 additional quantity computed strictly from `max(0, load - portal_order)` (never a stale displayed column, and excluding unfixable pre-first-truck shortages), an isolated notifier sends at most **1 English alert per day per slot** to the configured upstream planning recipients (CC owner; owner-only fallback if unconfigured) showing portal start stock vs. morning ERP stock, today requirement, portal order, and added quantity. Strictly isolated after supplier dispatches so it can never block a truck plan.
+- **Event-driven afternoon refresh & validation decision matrix**: A read-only watcher inside the existing 10-minute audit tick detects portal re-aggregation completion notices and triggers afternoon refreshes automatically (within configured hours, daily cap, and cooldown; zero new scheduled tasks). Auto-mode dispatches `HOLD` **only** on a `~2x` doubled-quantity signature (`>= 80%` doubled parts, taking priority over recovery); other variances proceed as `AUTO_SEND_WITH_WARNING` (manual runs always send with `[WARNING]`). Warn-only / sanity-failed runs are never promoted as baselines; weekend/Monday runs compare against same-weekday or morning baselines; `0`-quantity first sends on refresh are skipped; lookahead verification scopes strictly to dispatched suppliers; and every decision logs `decision_reason`, `baseline_source`, and `baseline_mode`.
 - **Per-run supplier idempotency**: At most **one email per canonical supplier per run**, even when multiple vendor codes map to the same physical supplier.
 
 ---
@@ -48,6 +49,7 @@ Receipt-matching and next-morning supplier status reports must judge deliveries 
 
 - **Pre-ingest merge**: Before attributing next-morning early receipts (e.g., `00:00–07:30` receipts belonging to the previous workday's open balance), merge authoritative sent plan quantities into the per-part open-quantity cap so legitimate overnight deliveries are never dropped or misreported as `NOT_DELIVERED`.
 - **Fail-safe on corrupted plan record**: If a sent record exists for the workday but its archived attachment cannot be parsed, block external supplier dispatch and divert an alert to the owner only.
+- **Shadow-to-live supplier graduation**: Newly onboarded suppliers first run in shadow mode for next-morning delivery status (owner preview of recipient counts, domains, and rendered workbook) before graduating to live external delivery-status dispatch.
 
 ---
 
@@ -65,6 +67,8 @@ Desktop ERP GUIs enforce a low concurrent session limit per user. Automation mus
 - **Mandatory clean return**: In a `finally` block, always navigate the borrowed window back to the main menu (`/n`). **Never close the user's window, never log off, and never register a borrowed window as a permanent automation session.** If returning to the main menu fails, emit a high-priority alert file. Log every borrow to an append-only audit JSONL and surface 24-hour borrow counts in the morning ops summary.
 
 ---
+
+- **Continuous-cycle gap monitor & bounded waits**: Early ERP extraction guard exits record an explicit `FAILED` row in `pipeline_run_metrics`; ERP session registration and scheduler health probes use bounded timeouts; and the 10-minute audit tick alerts (with cooldown) whenever no `COMPLETED` hourly cycle occurs for `> 75` minutes.
 
 ## 5. Month-Start Posting Date Discipline
 
@@ -97,5 +101,5 @@ Never merge to `main`, restart daemons, push public releases, or run heavy test/
 
 ## 7. Repository Governance, Backup & Test Isolation
 
-- **Private operations vs. public showcase**: Operational code and data remain strictly local with automated daily verified archive backups. The public showcase contains only generalized architecture, synthetic plant fixtures, and documentation — every release passes automated privacy scans, unit tests, and human-approved review outside freeze windows.
+- **Private operations vs. public showcase & tiered backups**: Operational code and data remain strictly local with tiered `03:10` integrity-verified backups (`7` daily local archives outside cloud sync + Sunday-only SHA-256-verified cloud copy keeping latest `2`, `< 20 GB` free-space warning). The public showcase contains only generalized architecture, synthetic plant fixtures, and documentation — every release passes automated privacy scans, unit tests, and human-approved review outside freeze windows.
 - **Worktree test isolation**: Automated test suites run exclusively inside isolated git worktrees with explicit test-mode environment flags so tests can never touch live operational ledgers, ERP sessions, or mail clients.
